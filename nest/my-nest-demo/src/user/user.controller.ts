@@ -1,11 +1,11 @@
 import { Controller, Get } from '@nestjs/common';
-import {UserService} from "./user.service"
+import { UserService } from './user.service';
 
-@Controller("/user")
+@Controller('/user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
-  @Get("/info")
+  @Get('/info')
   getHello(): string {
     return this.userService.getHello();
   }
