@@ -80,8 +80,14 @@ export class PromptsService {
     };
   }
 
+  /**
+   * 判断一段文本的情感是正面、负面还是中性。
+   * 不靠单独写规则，而是先给模型看几组成品例子（few-shot），再让它照着例子回答。
+   * @param text 需要判断情感的原文
+   */
   async classifyText(text: string) {
-    // 示例数组：展示正确的输入→输出映射
+    // 范例数据：每条都是「一句话」对应「情感标签」。
+    // 模型会模仿这些例子的格式和判断标准。
     const examples = [
       { input: '这个产品太棒了！', output: '正面' },
       { input: '完全不值这个价格', output: '负面' },
@@ -90,10 +96,20 @@ export class PromptsService {
       { input: '很失望，不会再买了', output: '负面' },
     ];
 
+    // 单条范例的排版模板。{input}、{output} 会用上面每一条例子的字段替换。
+    // 排出来的样子是：
+    // 输入：这个产品太棒了！
+    // 输出：正面
     const examplePrompt = PromptTemplate.fromTemplate(
       '输入：{input}\n输出：{output}',
     );
 
+    // FewShotPromptTemplate 把「说明 + 全部范例 + 真正要问的问题」拼成一整段提示词。
+    // examples：范例数据。
+    // examplePrompt：每一条范例怎么排版。
+    // prefix：放在所有范例前面的任务说明。
+    // suffix：放在所有范例后面。{input} 留给这次要分类的句子，后面的「输出：」提示模型接着写标签。
+    // inputVariables：调用时必须传入的变量名，要和 suffix 里的 {input} 对应。
     const fewShotPrompt = new FewShotPromptTemplate({
       examples,
       examplePrompt,
@@ -102,11 +118,15 @@ export class PromptsService {
       inputVariables: ['input'],
     });
 
-    const formattedPrompt = await fewShotPrompt.invoke({input:text});
+    // invoke 只负责填空，还不调用模型。
+    // { input: text } 把方法参数 text 填进 suffix 的 {input}，得到完整提示词。
+    const formattedPrompt = await fewShotPrompt.invoke({ input: text });
+    // 把拼好的提示词发给本地模型。这里没有接 StringOutputParser，
+    // 所以 response 是完整的 AI 消息对象，文本在 response.content 里。
     const response = await this.chatOllama.invoke(formattedPrompt);
     return {
       text,
-      result:response,
-    }
+      result: response,
+    };
   }
 }
