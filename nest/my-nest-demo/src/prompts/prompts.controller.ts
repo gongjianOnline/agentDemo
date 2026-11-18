@@ -9,4 +9,10 @@ export class PromptsController {
     translate(@Body() body: { text: string; targetLanguage: string }){
         return this.promptsService.translate(body.text,body.targetLanguage);
     }
+
+
+    @Post("summarize")
+    summarize(@Body() body: { text: string }){
+        return this.promptsService.summarize(body.text);
+    }
 }

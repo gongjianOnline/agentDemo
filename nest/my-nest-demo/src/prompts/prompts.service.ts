@@ -47,4 +47,33 @@ export class PromptsService {
             result,
         }
     }
+
+
+   
+    /**
+     * 把一段文本总结成一段话。
+     * 流程和 translate 一样：填模板 → 交给模型 → 取出纯文本。
+     * 区别是这里只有一条用户消息，没有单独的 system 规则。
+     * @param text 需要总结的原文
+     */
+    async summarize(text:string){
+        // fromTemplate 是 fromMessages 的简写：整段字符串会变成一条 user 消息。
+        // 不区分 system / user 角色时用它更短。{text} 仍是 LangChain 占位符，invoke 时才替换。
+        // 这是普通双引号字符串，不是反引号，JavaScript 同样不会提前处理花括号。
+        const template = ChatPromptTemplate.fromTemplate("请将以下内容总结成一段话：{text}");
+        // 链的三步和翻译相同：
+        // 1. template：把 {text} 填进去，得到一条完整的 user 消息
+        // 2. this.chatOllama：把这条消息发给本地模型，得到 AI 消息对象
+        // 3. StringOutputParser：只留下回复里的文本字符串
+        const chain = template.pipe(this.chatOllama).pipe(new StringOutputParser());
+        // 执行链。键名 text 必须和模板里的 {text} 一致。
+        // {text} 是 { text: text } 的简写，值就是方法参数 text。
+        const result = await chain.invoke({text});
+        // 返回原文和总结，方便调用方对照。
+        return {
+            text,
+            result,
+        }
+    }
+
 }
