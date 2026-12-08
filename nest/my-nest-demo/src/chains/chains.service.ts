@@ -3,10 +3,30 @@ import { ChatOllama } from '@langchain/ollama';
 import { ChatPromptTemplate } from '@langchain/core/prompts';
 import { StringOutputParser } from '@langchain/core/output_parsers';
 import {
+  RunnableBranch,
+  RunnableLambda,
   RunnablePassthrough,
   RunnableSequence,
 } from '@langchain/core/runnables';
 import { config } from '../config';
+
+const supportCategories = ['技术问题', '退款问题', '投诉问题'] as const;
+
+type SupportCategory = (typeof supportCategories)[number];
+
+type SupportInput = {
+  question: string;
+  category: SupportCategory;
+};
+
+/**
+ * 分类模型有时会多输出标点、换行或解释。
+ * 路由前先收成三个固定标签之一，对不上时归到技术问题。
+ */
+function normalizeSupportCategory(raw: string): SupportCategory {
+  const text = raw.replace(/\s/g, '');
+  return supportCategories.find((item) => text.includes(item)) ?? '技术问题';
+}
 
 @Injectable()
 export class ChainsService {
@@ -155,12 +175,77 @@ export class ChainsService {
     return chain.invoke({ keyword });
   }
 
+  /**
+   * 客服路由链。
+   * 第一步只做分类；第二步按分类结果进入对应处理模块，其他模块不会执行。
+   * @param question 用户问题
+   */
+  async root(question: string) {
+    const classifyPrompt = ChatPromptTemplate.fromMessages([
+      [
+        'system',
+        '你是客服分类助手。只输出以下三个标签之一：技术问题、退款问题、投诉问题。不要输出其他内容。',
+      ],
+      ['user', '{question}'],
+    ]);
+    // 分类链最后经过 normalize，保证 category 一定是三个标签之一。
+    const classifyChain = classifyPrompt
+      .pipe(this.chatOllama)
+      .pipe(new StringOutputParser())
+      .pipe(
+        RunnableLambda.from((text: string) => normalizeSupportCategory(text)),
+      );
 
+    // 三个处理模块各自有独立人设，输入都是用户原问题。
+    const technicalHandler = this.createSupportHandler(
+      '你是技术支持助手。根据用户问题说明可能原因，并给出可执行的排查步骤。只输出回答，不要复述分类。',
+    );
+    const refundHandler = this.createSupportHandler(
+      '你是退款处理助手。根据用户问题说明需要提供的订单信息和退款流程。不要承诺退款已经成功。只输出回答，不要复述分类。',
+    );
+    const complaintHandler = this.createSupportHandler(
+      '你是投诉处理助手。先向用户道歉，再说明受理方式和预计处理时间。只输出回答，不要复述分类。',
+    );
 
-  
+    // RunnableBranch 按顺序判断条件，命中后只跑对应模块。
+    // 投诉问题放在默认分支：前两个条件都不成立时才会进入。
+    const router = RunnableBranch.from([
+      [
+        (input: SupportInput) => input.category === '技术问题',
+        technicalHandler,
+      ],
+      [
+        (input: SupportInput) => input.category === '退款问题',
+        refundHandler,
+      ],
+      complaintHandler,
+    ]);
 
+    const chain = RunnableSequence.from([
+      // 保留 question，把分类结果记为 category。
+      RunnablePassthrough.assign({
+        category: classifyChain,
+      }),
+      // 按 category 选择处理模块，回答记为 answer。
+      RunnablePassthrough.assign({
+        answer: router,
+      }),
+      (input: SupportInput & { answer: string }) => ({
+        question: input.question,
+        category: input.category,
+        answer: input.answer.trim(),
+      }),
+    ]);
 
+    return chain.invoke({ question });
+  }
 
-
-
+  /** 每个客服处理模块都是一条独立的提示词链，只回答传入的用户问题。 */
+  private createSupportHandler(systemPrompt: string) {
+    const prompt = ChatPromptTemplate.fromMessages([
+      ['system', systemPrompt],
+      ['user', '用户问题：{question}'],
+    ]);
+    return prompt.pipe(this.chatOllama).pipe(new StringOutputParser());
+  }
 }

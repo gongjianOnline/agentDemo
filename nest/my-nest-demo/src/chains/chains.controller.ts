@@ -26,4 +26,15 @@ export class ChainsController {
   generateBlog(@Body() body: { keyword: string }) {
     return this.chainsService.generateBlog(body.keyword);
   }
+
+  /**
+   * 客服路由。
+   * 先把用户问题分成技术问题、退款问题、投诉问题，再调用对应处理模块。
+   * 请求体：{ "question": "用户问题" }
+   * 响应：question 原问题，category 分类结果，answer 问答结果。
+   */
+  @Post('root')
+  root(@Body() body: { question: string }) {
+    return this.chainsService.root(body.question);
+  }
 }
