@@ -19,4 +19,7 @@ export class PromptsController {
   classifyText(@Body() body: { text: string }) {
     return this.promptsService.classifyText(body.text);
   }
+
+  
+
 }
